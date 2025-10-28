@@ -1,0 +1,131 @@
+/**
+ * Category Detail API Route
+ *
+ * GET /api/categories/[slug] - Get category by slug (Public)
+ */
+
+import { NextRequest, NextResponse } from 'next/server';
+import dbConnect from '@/lib/db/mongodb';
+import Category from '@/lib/models/Category';
+import { successResponse, errorResponse, notFoundResponse } from '@/lib/utils/apiResponse';
+
+interface RouteParams {
+  params: {
+    slug: string;
+  };
+}
+
+/**
+ * Get category by slug
+ * Public endpoint - no authentication required
+ */
+export async function GET(
+  request: NextRequest,
+  { params }: RouteParams
+) {
+  try {
+    const { slug } = params;
+
+    await dbConnect();
+
+    // Find category by slug
+    const category = await Category.findOne({ slug })
+      .populate({
+        path: 'parentCategory',
+        select: 'name slug',
+      });
+
+    if (!category) {
+      return notFoundResponse('Category');
+    }
+
+    // Get product count
+    const Product = (await import('@/lib/models/Product')).default;
+    const productCount = await Product.countDocuments({
+      category: category._id,
+      isActive: true,
+    });
+
+    // Get child categories
+    const childCategories = await Category.find({
+      parentCategory: category._id,
+      isActive: true,
+    })
+      .select('name slug image order')
+      .sort({ order: 1, name: 1 });
+
+    // Get sample products (top 6)
+    const sampleProducts = await Product.find({
+      category: category._id,
+      isActive: true,
+    })
+      .select('name slug price originalPrice images rating reviewCount stock')
+      .sort({ featured: -1, createdAt: -1 })
+      .limit(6);
+
+    return successResponse(
+      {
+        category: {
+          id: category._id,
+          name: category.name,
+          slug: category.slug,
+          description: category.description,
+          image: category.image,
+          parentCategory: category.parentCategory,
+          order: category.order,
+          isActive: category.isActive,
+          productCount,
+          childCategories: childCategories.map(child => ({
+            id: child._id,
+            name: child.name,
+            slug: child.slug,
+            image: child.image,
+            order: child.order,
+          })),
+          sampleProducts: sampleProducts.map(product => ({
+            id: product._id,
+            name: product.name,
+            slug: product.slug,
+            price: product.price,
+            originalPrice: product.originalPrice,
+            discount: product.discount,
+            images: product.images,
+            rating: product.rating,
+            reviewCount: product.reviewCount,
+            stock: product.stock,
+          })),
+          createdAt: category.createdAt,
+          updatedAt: category.updatedAt,
+        },
+      },
+      'Category retrieved successfully',
+      200
+    );
+
+  } catch (error) {
+    console.error('Get category error:', error);
+
+    return errorResponse(
+      'Failed to retrieve category',
+      500,
+      'GET_CATEGORY_ERROR'
+    );
+  }
+}
+
+// Method not allowed for other HTTP methods
+export async function POST() {
+  return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED');
+}
+
+export async function PUT() {
+  return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED');
+}
+
+export async function DELETE() {
+  return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED');
+}
+
+export async function PATCH() {
+  return errorResponse('Method not allowed', 405, 'METHOD_NOT_ALLOWED');
+}
